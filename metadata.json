@@ -1,0 +1,6 @@
+{
+  "name": "KrishiVision",
+  "description": "AI-Powered Crop Disease Detection and Smart Farming Advisory Platform with relational crop records, disease library, weather advisory, and analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
