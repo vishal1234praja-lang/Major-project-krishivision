@@ -27,7 +27,8 @@ const _color = new THREE.Color();
  * Indian Coffee House, Sadar Chaupati, and classic colonnaded market shops.
  */
 export function SadarZone({ timeOfDay }: { timeOfDay: TimeOfDay }) {
-  const isSunset = timeOfDay === 'sunset';
+  const isSunset = timeOfDay === 'sunset' || timeOfDay === 'night';
+  const isNight = timeOfDay === 'night';
   const cx = SADAR_CENTER.x;
   const cz = SADAR_CENTER.z;
   const baseY = SADAR_CENTER.sidewalkHeight;
@@ -263,7 +264,7 @@ export function SadarZone({ timeOfDay }: { timeOfDay: TimeOfDay }) {
         <meshStandardMaterial
           color={isSunset ? '#ffe5a3' : '#f8fafc'}
           emissive={isSunset ? '#ffb347' : '#ffffff'}
-          emissiveIntensity={isSunset ? 2.1 : 0.12}
+          emissiveIntensity={isNight ? 3.2 : isSunset ? 2.1 : 0.12}
           roughness={0.22}
         />
       </instancedMesh>

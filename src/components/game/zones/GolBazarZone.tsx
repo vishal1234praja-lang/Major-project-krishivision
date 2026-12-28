@@ -27,8 +27,8 @@ import {
   createParkLawnTexture,
   createRingRoadTexture,
 } from '../../../game/zones/golBazarTextures';
+import type { WorldEnvState } from '../../../game/environment/worldEnv';
 import type { TimeOfDay } from '../../../game/types';
-import { isTouchCapable } from '../../../game/webgl';
 import { Building } from '../Building';
 import { MarketStall, ParkedVehicleProp } from '../CityDetails';
 import { ShaheedSmarak } from '../landmarks/ShaheedSmarak';
@@ -36,38 +36,8 @@ import { ShaheedSmarak } from '../landmarks/ShaheedSmarak';
 interface GolBazarZoneProps {
   timeOfDay: TimeOfDay;
   playerPosRef: MutableRefObject<THREE.Vector3>;
+  envStateRef?: MutableRefObject<WorldEnvState>;
 }
-
-const SKY_VERTEX_SHADER = `
-  varying vec3 vWorldPos;
-  void main() {
-    vec4 wp = modelMatrix * vec4(position, 1.0);
-    vWorldPos = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
-  }
-`;
-
-const SKY_FRAGMENT_SHADER = `
-  uniform vec3 uTopColor;
-  uniform vec3 uMidColor;
-  uniform vec3 uHorizonColor;
-  uniform vec3 uSunDir;
-  uniform vec3 uSunColor;
-  varying vec3 vWorldPos;
-
-  void main() {
-    vec3 dir = normalize(vWorldPos);
-    float h = clamp(dir.y, 0.0, 1.0);
-    vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, h));
-    col = mix(col, uTopColor, smoothstep(0.24, 0.85, h));
-
-    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-    col += uSunColor * pow(sunDot, 220.0) * 1.15;
-    col += uSunColor * pow(sunDot, 12.0) * 0.24;
-
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
 
 const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
@@ -88,6 +58,8 @@ function isAngleNearOpening(angle: number, halfWidthRad: number, openings: numbe
  */
 function GolBazarInstancedAssets({ timeOfDay }: { timeOfDay: TimeOfDay }) {
   const isSunset = timeOfDay === 'sunset';
+  const isNight = timeOfDay === 'night';
+  const isLit = isSunset || isNight;
   const baseY = GOL_BAZAR_CONFIG.sidewalkHeight;
 
   const planterRef = useRef<THREE.InstancedMesh>(null);
@@ -100,6 +72,7 @@ function GolBazarInstancedAssets({ timeOfDay }: { timeOfDay: TimeOfDay }) {
   const slArmRef = useRef<THREE.InstancedMesh>(null);
   const slHeadRef = useRef<THREE.InstancedMesh>(null);
   const slBulbRef = useRef<THREE.InstancedMesh>(null);
+  const slGlowPoolRef = useRef<THREE.InstancedMesh>(null);
 
   const poleRef = useRef<THREE.InstancedMesh>(null);
   const crossArmRef = useRef<THREE.InstancedMesh>(null);
@@ -202,6 +175,14 @@ function GolBazarInstancedAssets({ timeOfDay }: { timeOfDay: TimeOfDay }) {
       _dummy.rotation.set(0, sl.rotationY, 0);
       _dummy.updateMatrix();
       slBulbRef.current!.setMatrixAt(i, _dummy.matrix);
+
+      if (slGlowPoolRef.current) {
+        _dummy.position.set(sl.x + dirX * 1.48, 0.046, sl.z + dirZ * 1.48);
+        _dummy.rotation.set(-Math.PI / 2, 0, 0);
+        _dummy.scale.set(1, 1, 1);
+        _dummy.updateMatrix();
+        slGlowPoolRef.current.setMatrixAt(i, _dummy.matrix);
+      }
     });
 
     slBaseRef.current.instanceMatrix.needsUpdate = true;
@@ -214,6 +195,10 @@ function GolBazarInstancedAssets({ timeOfDay }: { timeOfDay: TimeOfDay }) {
     slArmRef.current.computeBoundingSphere();
     slHeadRef.current.computeBoundingSphere();
     slBulbRef.current.computeBoundingSphere();
+    if (slGlowPoolRef.current) {
+      slGlowPoolRef.current.instanceMatrix.needsUpdate = true;
+      slGlowPoolRef.current.computeBoundingSphere();
+    }
   }, [baseY]);
 
   useEffect(() => {
@@ -296,6 +281,23 @@ function GolBazarInstancedAssets({ timeOfDay }: { timeOfDay: TimeOfDay }) {
   }, [baseY]);
 
   useEffect(() => () => wireGeometry.dispose(), [wireGeometry]);
+
+  const glowPoolTex = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+    g.addColorStop(0, 'rgba(255,214,132,0.92)');
+    g.addColorStop(0.45, 'rgba(255,180,82,0.34)');
+    g.addColorStop(1, 'rgba(255,160,60,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    return tex;
+  }, []);
+  useEffect(() => () => glowPoolTex.dispose(), [glowPoolTex]);
 
   return (
     <group name="gol-bazar-instanced-assets">
@@ -392,10 +394,25 @@ function GolBazarInstancedAssets({ timeOfDay }: { timeOfDay: TimeOfDay }) {
       <instancedMesh ref={slBulbRef} args={[undefined, undefined, GOL_BAZAR_STREETLIGHTS.length]}>
         <boxGeometry args={[0.44, 0.05, 0.2]} />
         <meshStandardMaterial
-          color={isSunset ? '#ffe29a' : '#f1f5f9'}
-          emissive={isSunset ? '#ffae3b' : '#ffffff'}
-          emissiveIntensity={isSunset ? 2.1 : 0.12}
+          color={isLit ? '#ffe8a8' : '#f1f5f9'}
+          emissive={isLit ? '#ffb347' : '#ffffff'}
+          emissiveIntensity={isNight ? 3.4 : isSunset ? 2.1 : 0.12}
           roughness={0.2}
+        />
+      </instancedMesh>
+      {/* Single draw-call soft additive streetlamp ground glow pools at sunset/night */}
+      <instancedMesh
+        ref={slGlowPoolRef}
+        args={[undefined, undefined, GOL_BAZAR_STREETLIGHTS.length]}
+        visible={isLit}
+      >
+        <planeGeometry args={[9.2, 9.2]} />
+        <meshBasicMaterial
+          map={glowPoolTex}
+          transparent
+          opacity={isNight ? 0.56 : 0.24}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
         />
       </instancedMesh>
 
@@ -491,17 +508,18 @@ function RadiatingDirectionGantry({
  * Built to real-world proportions around origin (23.1707° N, 79.9287° E).
  * Road geometry follows OpenStreetMap bearings; layout © OpenStreetMap contributors.
  */
-export function GolBazarZone({ timeOfDay, playerPosRef }: GolBazarZoneProps) {
+export function GolBazarZone({ timeOfDay, envStateRef }: GolBazarZoneProps) {
   const { gl, scene } = useThree();
   const isSunset = timeOfDay === 'sunset';
-  const sunLightRef = useRef<THREE.DirectionalLight>(null);
-  const sunTargetRef = useRef<THREE.Object3D>(new THREE.Object3D());
+  const isNight = timeOfDay === 'night';
+  const isLit = isSunset || isNight;
+  const ringRoadMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const radRoadMatRef = useRef<THREE.MeshStandardMaterial>(null);
 
   const anisotropy = useMemo(
     () => Math.min(gl.capabilities.getMaxAnisotropy(), 8),
     [gl],
   );
-  const shadowSize = useMemo(() => (isTouchCapable() ? 1024 : 2048), []);
 
   // Studio PMREM reflection environment for brass finial, metallic poles, motorcycle, glass
   useEffect(() => {
@@ -517,17 +535,6 @@ export function GolBazarZone({ timeOfDay, playerPosRef }: GolBazarZoneProps) {
       envTarget.dispose();
     };
   }, [gl, scene]);
-
-  useEffect(() => {
-    const target = sunTargetRef.current;
-    scene.add(target);
-    if (sunLightRef.current) {
-      sunLightRef.current.target = target;
-    }
-    return () => {
-      scene.remove(target);
-    };
-  }, [scene]);
 
   const textures = useMemo(() => {
     return {
@@ -549,98 +556,31 @@ export function GolBazarZone({ timeOfDay, playerPosRef }: GolBazarZoneProps) {
 
   const palette = useMemo(
     () =>
-      isSunset
-        ? {
-            fogColor: '#e9ad76',
-            topColor: '#2d4e78',
-            midColor: '#cf7d54',
-            horizonColor: '#f2ba7a',
-            sunColor: '#ffd48a',
-            sunOffset: [-48, 28, -56] as [number, number, number],
-            keyColor: '#ffbe7a',
-            keyIntensity: 2.35,
-            hemiSky: '#a89ec9',
-            hemiGround: '#8d5b3e',
-            hemiIntensity: 0.92,
-            ambientIntensity: 0.32,
-            rimColor: '#7da1d4',
-            rimIntensity: 0.42,
-            hillColor: '#7c6252',
-            farHillColor: '#9c7862',
-          }
-        : {
-            fogColor: '#dce6df',
-            topColor: '#3f84c5',
-            midColor: '#8ec2e2',
-            horizonColor: '#e6e8d9',
-            sunColor: '#fff3c4',
-            sunOffset: [-40, 58, -32] as [number, number, number],
-            keyColor: '#fff1d2',
-            keyIntensity: 2.45,
-            hemiSky: '#98cbec',
-            hemiGround: '#9f825b',
-            hemiIntensity: 0.95,
-            ambientIntensity: 0.34,
-            rimColor: '#c4def5',
-            rimIntensity: 0.35,
-            hillColor: '#7f9174',
-            farHillColor: '#9ba898',
-          },
-    [isSunset],
+      isNight
+        ? { hillColor: '#363b47', farHillColor: '#2d3340' }
+        : isSunset
+          ? { hillColor: '#7c6252', farHillColor: '#9c7862' }
+          : { hillColor: '#7f9174', farHillColor: '#9ba898' },
+    [isSunset, isNight],
   );
 
-  // Follow player/vehicle with snapped directional shadow camera to eliminate shadow shimmer
+  // Darken & add damp sheen to asphalt roads dynamically during rain without React re-renders
   useFrame(() => {
-    const light = sunLightRef.current;
-    if (!light) return;
-    const snapX = Math.round(playerPosRef.current.x);
-    const snapZ = Math.round(playerPosRef.current.z);
-    sunTargetRef.current.position.set(snapX, 0, snapZ);
-    light.position.set(
-      snapX + palette.sunOffset[0],
-      palette.sunOffset[1],
-      snapZ + palette.sunOffset[2],
-    );
+    const wet = envStateRef?.current.roadWetness ?? 0;
+    const rough = THREE.MathUtils.lerp(0.86, 0.34, wet);
+    const metal = THREE.MathUtils.lerp(0.04, 0.28, wet);
+    const shade = THREE.MathUtils.lerp(1.0, 0.62, wet);
+    if (ringRoadMatRef.current) {
+      ringRoadMatRef.current.roughness = rough;
+      ringRoadMatRef.current.metalness = metal;
+      ringRoadMatRef.current.color.setRGB(shade, shade, shade);
+    }
+    if (radRoadMatRef.current) {
+      radRoadMatRef.current.roughness = rough;
+      radRoadMatRef.current.metalness = metal;
+      radRoadMatRef.current.color.setRGB(shade, shade, shade);
+    }
   });
-
-  const skyMaterial = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        vertexShader: SKY_VERTEX_SHADER,
-        fragmentShader: SKY_FRAGMENT_SHADER,
-        side: THREE.BackSide,
-        depthWrite: false,
-        uniforms: {
-          uTopColor: { value: new THREE.Color('#3f84c5') },
-          uMidColor: { value: new THREE.Color('#8ec2e2') },
-          uHorizonColor: { value: new THREE.Color('#e6e8d9') },
-          uSunDir: { value: new THREE.Vector3(-40, 58, -32) },
-          uSunColor: { value: new THREE.Color('#fff3c4') },
-        },
-      }),
-    [],
-  );
-
-  useEffect(() => {
-    skyMaterial.uniforms.uTopColor.value.set(palette.topColor);
-    skyMaterial.uniforms.uMidColor.value.set(palette.midColor);
-    skyMaterial.uniforms.uHorizonColor.value.set(palette.horizonColor);
-    skyMaterial.uniforms.uSunDir.value.set(...palette.sunOffset);
-    skyMaterial.uniforms.uSunColor.value.set(palette.sunColor);
-  }, [palette, skyMaterial]);
-
-  useEffect(() => () => skyMaterial.dispose(), [skyMaterial]);
-
-  const clouds = useMemo(
-    () => [
-      { x: -64, y: 58, z: -98, s: 1.7 },
-      { x: 26, y: 62, z: -112, s: 2.1 },
-      { x: 84, y: 54, z: -64, s: 1.5 },
-      { x: -88, y: 56, z: 22, s: 1.8 },
-      { x: 52, y: 60, z: 78, s: 1.6 },
-    ],
-    [],
-  );
 
   // Subtle distant granite ridge hills pushed outward clear of Civic Centre & Madan Mahal Fort
   const hills = useMemo(
@@ -717,64 +657,6 @@ export function GolBazarZone({ timeOfDay, playerPosRef }: GolBazarZoneProps) {
 
   return (
     <group name="gol-bazar-zone">
-      {/* Sky background & atmospheric horizon fog */}
-      <color attach="background" args={[palette.horizonColor]} />
-      <fog attach="fog" args={[palette.fogColor, 200, 620]} />
-
-      {/* Sky dome */}
-      <mesh name="sky-dome" position={[20, 0, -10]} scale={[860, 860, 860]} material={skyMaterial}>
-        <sphereGeometry args={[1, 24, 16]} />
-      </mesh>
-
-      {/* Low-poly clouds */}
-      <group name="clouds">
-        {clouds.map((c, idx) => (
-          <group key={idx} position={[c.x, c.y, c.z]} scale={[c.s, c.s * 0.44, c.s * 0.8]}>
-            <mesh>
-              <dodecahedronGeometry args={[6, 0]} />
-              <meshStandardMaterial color={isSunset ? '#fde1be' : '#f7f7f2'} roughness={0.95} />
-            </mesh>
-            <mesh position={[5.2, -0.8, 1.2]}>
-              <dodecahedronGeometry args={[4.4, 0]} />
-              <meshStandardMaterial color={isSunset ? '#f7cda3' : '#eceee8'} roughness={0.95} />
-            </mesh>
-            <mesh position={[-4.8, -1.0, -0.6]}>
-              <dodecahedronGeometry args={[4.0, 0]} />
-              <meshStandardMaterial color={isSunset ? '#f7cda3' : '#eceee8'} roughness={0.95} />
-            </mesh>
-          </group>
-        ))}
-      </group>
-
-      {/* Lighting rig with player/vehicle-tracking directional shadow camera */}
-      <ambientLight intensity={palette.ambientIntensity} color={isSunset ? '#ffd8b0' : '#ffffff'} />
-      <hemisphereLight
-        args={[palette.hemiSky, palette.hemiGround, palette.hemiIntensity]}
-        position={[0, 75, 0]}
-      />
-      <directionalLight
-        ref={sunLightRef}
-        position={palette.sunOffset}
-        intensity={palette.keyIntensity}
-        color={palette.keyColor}
-        castShadow
-        shadow-mapSize-width={shadowSize}
-        shadow-mapSize-height={shadowSize}
-        shadow-camera-left={-50}
-        shadow-camera-right={50}
-        shadow-camera-top={50}
-        shadow-camera-bottom={-50}
-        shadow-camera-near={8}
-        shadow-camera-far={180}
-        shadow-bias={-0.0005}
-        shadow-normalBias={0.03}
-      />
-      <directionalLight
-        position={[38, 26, 42]}
-        intensity={palette.rimIntensity}
-        color={palette.rimColor}
-      />
-
       {/* World physics ground plane + circular outer containment ring covering all 5 Jabalpur districts */}
       <RigidBody type="fixed" colliders={false} name="gol-bazar-ground-physics">
         <CuboidCollider args={[780, 0.5, 780]} position={[20, -0.5, -10]} friction={1.1} />
@@ -794,7 +676,7 @@ export function GolBazarZone({ timeOfDay, playerPosRef }: GolBazarZoneProps) {
         <meshStandardMaterial
           map={textures.ground}
           roughness={0.95}
-          color={isSunset ? '#c6ad8e' : '#b7b398'}
+          color={isNight ? '#565c66' : isSunset ? '#c6ad8e' : '#b7b398'}
         />
       </mesh>
 
@@ -898,7 +780,12 @@ export function GolBazarZone({ timeOfDay, playerPosRef }: GolBazarZoneProps) {
         receiveShadow
       >
         <ringGeometry args={[ringRoadInnerRadius, ringRoadOuterRadius, 72]} />
-        <meshStandardMaterial map={textures.ringRoad} roughness={0.86} metalness={0.04} />
+        <meshStandardMaterial
+          ref={ringRoadMatRef}
+          map={textures.ringRoad}
+          roughness={0.86}
+          metalness={0.04}
+        />
       </mesh>
 
       {/* 5 RADIATING APPROACH ROADS aligned to real Jabalpur bearings */}
@@ -914,7 +801,12 @@ export function GolBazarZone({ timeOfDay, playerPosRef }: GolBazarZoneProps) {
               receiveShadow
             >
               <planeGeometry args={[rd.width, rd.length]} />
-              <meshStandardMaterial map={textures.radRoad} roughness={0.86} metalness={0.04} />
+              <meshStandardMaterial
+                ref={rd.id === 'rd_civic' ? radRoadMatRef : undefined}
+                map={textures.radRoad}
+                roughness={0.86}
+                metalness={0.04}
+              />
             </mesh>
 
             {/* Pedestrian zebra crossing near ring road mouth */}
@@ -941,7 +833,7 @@ export function GolBazarZone({ timeOfDay, playerPosRef }: GolBazarZoneProps) {
               rightText={`${nextRd.destination.split(' ')[0]} →`}
               subText={rd.distanceLabel}
               width={rd.width}
-              isSunset={isSunset}
+              isSunset={isLit}
             />
 
             {/* Road-exit safety barricade sealing only pending side spurs (OPEN for Civic Centre, Madan Mahal & Adhartal!) */}

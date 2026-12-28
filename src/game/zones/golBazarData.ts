@@ -359,14 +359,14 @@ export const GOL_BAZAR_POLES: ElectricPoleSpec[] = (() => {
   return poles;
 })();
 
-/** Static parked cars & auto-rickshaws tucked along the outer shoulder of the circular ring road. */
+/** Static parked cars & auto-rickshaws tucked along the outer curb shoulder of the circular ring road (clear of traffic lanes). */
 export const GOL_BAZAR_PARKED: ParkedVehicleSpec[] = [
-  { id: 'gb_pv1', kind: 'auto', x: 34, z: 49, rotationY: -Math.PI * 0.3, color: '#eab308' },
-  { id: 'gb_pv2', kind: 'hatchback', x: -32, z: 50, rotationY: Math.PI * 0.32, color: '#e5e7eb' },
-  { id: 'gb_pv3', kind: 'sedan', x: -57, z: 16, rotationY: Math.PI * 0.08, color: '#3b82f6' },
-  { id: 'gb_pv4', kind: 'auto', x: 56, z: -20, rotationY: -Math.PI * 0.88, color: '#eab308' },
-  { id: 'gb_pv5', kind: 'hatchback', x: 18, z: -57, rotationY: Math.PI * 0.56, color: '#dc2626' },
-  { id: 'gb_pv6', kind: 'sedan', x: -24, z: -54, rotationY: Math.PI * 0.38, color: '#94a3b8' },
+  { id: 'gb_pv1', kind: 'auto', x: 35.1, z: 50.1, rotationY: -Math.PI * 0.3, color: '#eab308' },
+  { id: 'gb_pv2', kind: 'hatchback', x: -33.2, z: 51.4, rotationY: Math.PI * 0.32, color: '#e5e7eb' },
+  { id: 'gb_pv3', kind: 'sedan', x: -58.9, z: 16.5, rotationY: Math.PI * 0.08, color: '#3b82f6' },
+  { id: 'gb_pv4', kind: 'auto', x: 57.6, z: -20.6, rotationY: -Math.PI * 0.88, color: '#eab308' },
+  { id: 'gb_pv5', kind: 'hatchback', x: 18.6, z: -58.4, rotationY: Math.PI * 0.56, color: '#dc2626' },
+  { id: 'gb_pv6', kind: 'sedan', x: -24.8, z: -55.9, rotationY: Math.PI * 0.38, color: '#94a3b8' },
 ];
 
 /** Outer Jabalpur city blocks fading into haze (clear Civic Centre, Madan Mahal & Adhartal highway corridors). */

@@ -30,6 +30,8 @@ export const MotorcycleModel = forwardRef<MotorcycleModelHandle, MotorcycleModel
     const brakeLightMatRef = useRef<THREE.MeshStandardMaterial>(null);
 
     const isSunset = timeOfDay === 'sunset';
+    const isNight = timeOfDay === 'night';
+    const isLit = isSunset || isNight;
 
     // Procedural MP-20 Jabalpur number plate texture
     const plateTex = useMemo(() => {
@@ -323,10 +325,27 @@ export const MotorcycleModel = forwardRef<MotorcycleModelHandle, MotorcycleModel
                 <meshStandardMaterial
                   color="#fef9c3"
                   emissive="#fde68a"
-                  emissiveIntensity={isSunset ? 2.4 : 0.5}
+                  emissiveIntensity={isNight ? 3.4 : isSunset ? 2.4 : 0.5}
                   roughness={0.15}
                 />
               </mesh>
+              {/* Soft ground-projected headlight beam cone at sunset/night (zero dynamic point lights) */}
+              {isLit && (
+                <mesh
+                  position={[0, -0.58, 4.2]}
+                  rotation={[-Math.PI / 2, 0, 0]}
+                >
+                  <coneGeometry args={[2.1, 8.2, 12, 1, true]} />
+                  <meshBasicMaterial
+                    color="#fff4c8"
+                    transparent
+                    opacity={isNight ? 0.22 : 0.09}
+                    depthWrite={false}
+                    blending={THREE.AdditiveBlending}
+                    side={THREE.DoubleSide}
+                  />
+                </mesh>
+              )}
               {/* Small cowl visor above headlight */}
               <mesh position={[0, 0.11, -0.04]} rotation={[-0.45, 0, 0]}>
                 <boxGeometry args={[0.24, 0.14, 0.04]} />

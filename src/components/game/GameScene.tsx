@@ -1,5 +1,5 @@
 import { type MutableRefObject, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import * as THREE from 'three';
 import { GOL_BAZAR_CONFIG } from '../../game/zones/golBazarData';
@@ -24,6 +24,18 @@ import { GolBazarZone } from './zones/GolBazarZone';
 import { MadanMahalZone } from './zones/MadanMahalZone';
 import { RoadNetworkZone } from './zones/RoadNetworkZone';
 import { SadarZone } from './zones/SadarZone';
+import type {
+  InteractiveNpcSpec,
+  LiveSignalMap,
+  TrafficVehicleRuntime,
+} from '../../game/cityLife/types';
+import type { CityAudioEngine } from '../../game/audio/cityAudioEngine';
+import type { WorldEnvState } from '../../game/environment/worldEnv';
+import { PedestrianSystem } from './cityLife/PedestrianSystem';
+import { TrafficSignals } from './cityLife/TrafficSignals';
+import { TrafficSystem } from './cityLife/TrafficSystem';
+import { WeatherAndSky } from './environment/WeatherAndSky';
+import { useFrame } from '@react-three/fiber';
 
 interface GameSceneProps {
   inputRef: MutableRefObject<InputState>;
@@ -35,9 +47,111 @@ interface GameSceneProps {
   onExitVehicle: () => void;
   onNearVehicleChange: (near: boolean) => void;
   timeOfDay: TimeOfDay;
+  envStateRef: MutableRefObject<WorldEnvState>;
+  onTimeBucketChange: (bucket: TimeOfDay) => void;
+  audioEngineRef: MutableRefObject<CityAudioEngine | null>;
   resetCounter: number;
   teleportSignal: { x: number; y: number; z: number; yaw: number; seq: number } | null;
+  onNearbyNpcChange: (npc: InteractiveNpcSpec | null) => void;
+  activeNpcId: string | null;
+  paused?: boolean;
   onCanvasReady?: (canvas: HTMLCanvasElement) => void;
+}
+
+/** Updates procedural city audio smoothly inside useFrame with zero React re-renders. */
+function CityAudioBridge({
+  audioEngineRef,
+  envStateRef,
+  viewerPosRef,
+  playerStateRef,
+  vehicleStateRef,
+  isDriving,
+  paused,
+}: {
+  audioEngineRef: MutableRefObject<CityAudioEngine | null>;
+  envStateRef: MutableRefObject<WorldEnvState>;
+  viewerPosRef: MutableRefObject<THREE.Vector3>;
+  playerStateRef: MutableRefObject<PlayerRuntimeState>;
+  vehicleStateRef: MutableRefObject<VehicleRuntimeState>;
+  isDriving: boolean;
+  paused: boolean;
+}) {
+  useFrame((_, rawDelta) => {
+    const eng = audioEngineRef.current;
+    if (!eng) return;
+    const dt = Math.min(rawDelta, 0.05);
+    const pos = viewerPosRef.current;
+    const env = envStateRef.current;
+    const vs = vehicleStateRef.current;
+    const ps = playerStateRef.current;
+    eng.update(dt, {
+      x: pos.x,
+      z: pos.z,
+      nightFactor: env.nightFactor,
+      rainIntensity: env.rainIntensity,
+      thunderSeq: env.thunderSeq,
+      isDriving,
+      speedKmh: vs.speedKmh,
+      isBraking: vs.isBraking,
+      isPlayerMoving: ps.isMoving,
+      isSprinting: ps.isSprinting,
+      paused,
+    });
+  });
+  return null;
+}
+
+/** Keeps Three.js renderer size and PerspectiveCamera aspect ratio synced across rotation & fullscreen changes. */
+function ViewportResizeSync({
+  containerRef,
+}: {
+  containerRef: MutableRefObject<HTMLDivElement | null>;
+}) {
+  const { gl, camera } = useThree();
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const applySize = () => {
+      const rect = el.getBoundingClientRect();
+      const width = Math.max(1, Math.round(rect.width || window.innerWidth));
+      const height = Math.max(1, Math.round(rect.height || window.innerHeight));
+      gl.setSize(width, height, false);
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+      }
+    };
+
+    applySize();
+
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(applySize) : null;
+    observer?.observe(el);
+
+    const onOrientationOrFs = () => {
+      // Delay a frame too so mobile browsers finish updating innerWidth/innerHeight
+      applySize();
+      window.setTimeout(applySize, 120);
+      window.setTimeout(applySize, 320);
+    };
+
+    window.addEventListener('resize', applySize);
+    window.addEventListener('orientationchange', onOrientationOrFs);
+    document.addEventListener('fullscreenchange', onOrientationOrFs);
+    document.addEventListener('webkitfullscreenchange', onOrientationOrFs);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', applySize);
+      window.removeEventListener('orientationchange', onOrientationOrFs);
+      document.removeEventListener('fullscreenchange', onOrientationOrFs);
+      document.removeEventListener('webkitfullscreenchange', onOrientationOrFs);
+    };
+  }, [gl, camera, containerRef]);
+
+  return null;
 }
 
 export function GameScene({
@@ -50,10 +164,17 @@ export function GameScene({
   onExitVehicle,
   onNearVehicleChange,
   timeOfDay,
+  envStateRef,
+  onTimeBucketChange,
+  audioEngineRef,
   resetCounter,
   teleportSignal,
+  onNearbyNpcChange,
+  activeNpcId,
+  paused = false,
   onCanvasReady,
 }: GameSceneProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const [contextLost, setContextLost] = useState(false);
   const [exitSignal, setExitSignal] = useState<{
     x: number;
@@ -62,6 +183,8 @@ export function GameScene({
     yaw: number;
     seq: number;
   } | null>(null);
+  const [enterAnimSeq, setEnterAnimSeq] = useState(0);
+  const enterTimerRef = useRef<number | null>(null);
   const softGl = useMemo(() => isSoftwareGl(), []);
 
   const playerPosRef = useRef(
@@ -75,9 +198,25 @@ export function GameScene({
   const vehicleYawRef = useRef(MOTORCYCLE_SPAWN.yaw);
   const activeFollowPosRef = useRef(playerPosRef.current);
   const cleanupListenersRef = useRef<(() => void) | null>(null);
+  const signalStateRef = useRef<LiveSignalMap>({});
+  const trafficRuntimeRef = useRef<TrafficVehicleRuntime[]>([]);
+  const pedestrianPositionsRef = useRef<Array<{ x: number; z: number; active: boolean }>>([]);
+
+  const handleEnterFromManager = useCallback(() => {
+    if (enterTimerRef.current !== null) return;
+    setEnterAnimSeq((s) => s + 1);
+    enterTimerRef.current = window.setTimeout(() => {
+      enterTimerRef.current = null;
+      onEnterVehicle();
+    }, 340);
+  }, [onEnterVehicle]);
 
   const handleExitFromManager = useCallback(
     (exitPos: { x: number; y: number; z: number; yaw: number }) => {
+      if (enterTimerRef.current !== null) {
+        window.clearTimeout(enterTimerRef.current);
+        enterTimerRef.current = null;
+      }
       setExitSignal((prev) => ({
         ...exitPos,
         seq: (prev?.seq ?? 0) + 1,
@@ -86,6 +225,23 @@ export function GameScene({
     },
     [onExitVehicle],
   );
+
+  // Clean up any pending mount animation timer on unmount, reset, or quick-travel teleport
+  useEffect(() => {
+    if (enterTimerRef.current !== null) {
+      window.clearTimeout(enterTimerRef.current);
+      enterTimerRef.current = null;
+    }
+  }, [resetCounter, teleportSignal]);
+
+  useEffect(() => {
+    return () => {
+      if (enterTimerRef.current !== null) {
+        window.clearTimeout(enterTimerRef.current);
+        enterTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Sync active shadow target ref cleanly inside callbacks (shadow rig follows whoever is active)
   useEffect(() => {
@@ -133,7 +289,7 @@ export function GameScene({
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#d8e0d8]">
+    <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#d8e0d8]">
       <Canvas
         shadows={!softGl}
         dpr={softGl ? 1 : [1, 2]}
@@ -156,11 +312,28 @@ export function GameScene({
         }}
         onCreated={handleCreated}
       >
+        <ViewportResizeSync containerRef={containerRef} />
         <Suspense fallback={null}>
-          <Physics gravity={[0, -24, 0]} timeStep="vary">
+          <WeatherAndSky
+            envStateRef={envStateRef}
+            viewerPosRef={isDriving ? vehiclePosRef : playerPosRef}
+            onTimeBucketChange={onTimeBucketChange}
+            paused={paused}
+          />
+          <CityAudioBridge
+            audioEngineRef={audioEngineRef}
+            envStateRef={envStateRef}
+            viewerPosRef={isDriving ? vehiclePosRef : playerPosRef}
+            playerStateRef={playerStateRef}
+            vehicleStateRef={vehicleStateRef}
+            isDriving={isDriving}
+            paused={paused}
+          />
+          <Physics gravity={[0, -24, 0]} timeStep="vary" paused={paused}>
             <GolBazarZone
               timeOfDay={timeOfDay}
               playerPosRef={isDriving ? vehiclePosRef : playerPosRef}
+              envStateRef={envStateRef}
             />
 
             <RoadNetworkZone timeOfDay={timeOfDay} />
@@ -208,12 +381,13 @@ export function GameScene({
               vehicleYawRef={vehicleYawRef}
               vehicleStateRef={vehicleStateRef}
               isDriving={isDriving}
-              onEnterVehicle={onEnterVehicle}
+              onEnterVehicle={handleEnterFromManager}
               onExitVehicle={handleExitFromManager}
               onNearVehicleChange={onNearVehicleChange}
               timeOfDay={timeOfDay}
               resetCounter={resetCounter}
               teleportSignal={teleportSignal}
+              envStateRef={envStateRef}
             />
 
             <Player
@@ -221,15 +395,36 @@ export function GameScene({
               cameraYawRef={cameraYawRef}
               playerPosRef={playerPosRef}
               playerStateRef={playerStateRef}
+              trafficRuntimeRef={trafficRuntimeRef}
               resetCounter={resetCounter}
               isDriving={isDriving}
+              enterAnimSeq={enterAnimSeq}
               exitSignal={exitSignal}
               teleportSignal={teleportSignal}
             />
           </Physics>
 
+          <TrafficSignals signalStateRef={signalStateRef} />
+          <TrafficSystem
+            signalStateRef={signalStateRef}
+            trafficRuntimeRef={trafficRuntimeRef}
+            pedestrianPositionsRef={pedestrianPositionsRef}
+            viewerPosRef={isDriving ? vehiclePosRef : playerPosRef}
+            timeOfDay={timeOfDay}
+            envStateRef={envStateRef}
+          />
+          <PedestrianSystem
+            signalStateRef={signalStateRef}
+            trafficRuntimeRef={trafficRuntimeRef}
+            pedestrianPositionsRef={pedestrianPositionsRef}
+            viewerPosRef={isDriving ? vehiclePosRef : playerPosRef}
+            onNearbyNpcChange={onNearbyNpcChange}
+            activeNpcId={activeNpcId}
+          />
+
           <ThirdPersonCamera
             playerPosRef={playerPosRef}
+            playerStateRef={playerStateRef}
             vehiclePosRef={vehiclePosRef}
             vehicleYawRef={vehicleYawRef}
             vehicleStateRef={vehicleStateRef}

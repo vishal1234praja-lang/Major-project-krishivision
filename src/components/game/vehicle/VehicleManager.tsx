@@ -2,6 +2,7 @@ import { type MutableRefObject, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GOL_BAZAR_CONFIG } from '../../../game/zones/golBazarData';
+import type { WorldEnvState } from '../../../game/environment/worldEnv';
 import type {
   InputState,
   PlayerRuntimeState,
@@ -23,6 +24,7 @@ interface VehicleManagerProps {
   timeOfDay: TimeOfDay;
   resetCounter: number;
   teleportSignal?: { x: number; y: number; z: number; yaw: number; seq: number } | null;
+  envStateRef?: MutableRefObject<WorldEnvState>;
 }
 
 const ENTER_DISTANCE = 3.6;
@@ -48,6 +50,7 @@ export function VehicleManager({
   timeOfDay,
   resetCounter,
   teleportSignal,
+  envStateRef,
 }: VehicleManagerProps) {
   const lastNearRef = useRef(false);
 
@@ -123,6 +126,7 @@ export function VehicleManager({
         vehicleStateRef={vehicleStateRef}
         resetCounter={resetCounter}
         teleportSignal={teleportSignal}
+        envStateRef={envStateRef}
       />
     </group>
   );

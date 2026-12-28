@@ -7,6 +7,7 @@ import { GOL_BAZAR_CAMERA_AABBS } from '../../../game/zones/golBazarData';
 import { ADHARTAL_CAMERA_AABBS } from '../../../game/zones/adhartalData';
 import { MADAN_CAMERA_AABBS } from '../../../game/zones/madanMahalData';
 import { SADAR_CAMERA_AABBS } from '../../../game/zones/sadarData';
+import type { WorldEnvState } from '../../../game/environment/worldEnv';
 import type { AABBCollider, InputState, TimeOfDay, VehicleRuntimeState } from '../../../game/types';
 import { MotorcycleModel, type MotorcycleModelHandle } from './MotorcycleModel';
 
@@ -30,6 +31,7 @@ interface MotorcycleControllerProps {
   vehicleStateRef: MutableRefObject<VehicleRuntimeState>;
   resetCounter: number;
   teleportSignal?: { x: number; y: number; z: number; yaw: number; seq: number } | null;
+  envStateRef?: MutableRefObject<WorldEnvState>;
 }
 
 const MAX_FORWARD_SPEED = 32.0; // ~115 km/h crisp street-bike top speed
@@ -79,6 +81,7 @@ export function MotorcycleController({
   vehicleStateRef,
   resetCounter,
   teleportSignal,
+  envStateRef,
 }: MotorcycleControllerProps) {
   const bodyRef = useRef<RapierRigidBody>(null);
   const modelRef = useRef<MotorcycleModelHandle>(null);
@@ -160,26 +163,32 @@ export function MotorcycleController({
     let speed = speedRef.current;
     let isBraking = false;
 
+    // Subtle wet-road handling during rain (longer braking & gentler tire bite)
+    const rainGrip = 1 - (envStateRef?.current.roadWetness ?? 0) * 0.3;
+    const effAccel = ACCEL_RATE * (0.72 + 0.28 * rainGrip);
+    const effBrake = BRAKE_RATE * rainGrip;
+    const effHandbrake = HANDBRAKE_RATE * rainGrip;
+
     // Gradual acceleration, natural braking, gentle reverse & coasting
     if (handbrake) {
       isBraking = true;
       if (Math.abs(speed) > 0.25) {
-        speed -= Math.sign(speed) * Math.min(Math.abs(speed), HANDBRAKE_RATE * dt);
+        speed -= Math.sign(speed) * Math.min(Math.abs(speed), effHandbrake * dt);
       } else {
         speed = 0;
       }
     } else if (throttle) {
       if (speed < -0.2) {
         isBraking = true;
-        speed += BRAKE_RATE * dt;
+        speed += effBrake * dt;
       } else {
         const accelFactor = 1 - Math.max(0, speed / (MAX_FORWARD_SPEED * 1.15));
-        speed = Math.min(MAX_FORWARD_SPEED, speed + ACCEL_RATE * (0.45 + 0.55 * accelFactor) * dt);
+        speed = Math.min(MAX_FORWARD_SPEED, speed + effAccel * (0.45 + 0.55 * accelFactor) * dt);
       }
     } else if (brake) {
       if (speed > 0.25) {
         isBraking = true;
-        speed = Math.max(0, speed - BRAKE_RATE * dt);
+        speed = Math.max(0, speed - effBrake * dt);
       } else {
         speed = Math.max(MAX_REVERSE_SPEED, speed - REVERSE_ACCEL * dt);
       }
@@ -270,7 +279,13 @@ export function MotorcycleController({
         model.rearWheelGroup.rotation.x = wheelSpinRef.current;
       }
       if (model.brakeLightMat) {
-        model.brakeLightMat.emissiveIntensity = isBraking ? 2.6 : timeOfDay === 'sunset' ? 1.1 : 0.35;
+        model.brakeLightMat.emissiveIntensity = isBraking
+          ? 3.0
+          : timeOfDay === 'night'
+            ? 1.7
+            : timeOfDay === 'sunset'
+              ? 1.1
+              : 0.35;
       }
     }
 

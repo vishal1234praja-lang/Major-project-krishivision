@@ -50,6 +50,8 @@ export function Building({ spec, timeOfDay }: BuildingProps) {
   const baseY = STREET_CONFIG.sidewalkHeight;
   const totalHeight = groundHeight + floors * floorHeight;
   const isSunset = timeOfDay === 'sunset';
+  const isNight = timeOfDay === 'night';
+  const isLit = isSunset || isNight;
 
   const signTexture = useMemo(
     () => createShopSignTexture(shopName, shopSubtitle, signBg, signText, signVariant),
@@ -156,9 +158,9 @@ export function Building({ spec, timeOfDay }: BuildingProps) {
                 <mesh position={[0, 0, 0.07]}>
                   <planeGeometry args={[1.34, 1.15]} />
                   <meshStandardMaterial
-                    color={isSunset ? '#e59d54' : '#3a5668'}
-                    emissive={isSunset ? '#c97228' : '#000000'}
-                    emissiveIntensity={isSunset ? 0.35 : 0}
+                    color={isLit ? (isNight ? '#ffdf9a' : '#e59d54') : '#3a5668'}
+                    emissive={isLit ? (isNight ? '#f59e0b' : '#c97228') : '#000000'}
+                    emissiveIntensity={isNight ? 0.95 : isSunset ? 0.35 : 0}
                     roughness={0.22}
                     metalness={0.62}
                   />
@@ -202,8 +204,8 @@ export function Building({ spec, timeOfDay }: BuildingProps) {
               <meshStandardMaterial
                 map={signTexture}
                 roughness={0.5}
-                emissive={isSunset ? signBg : '#000000'}
-                emissiveIntensity={isSunset ? 0.25 : 0}
+                emissive={isLit ? signBg : '#000000'}
+                emissiveIntensity={isNight ? 0.72 : isSunset ? 0.25 : 0}
               />
             </mesh>
           </group>
@@ -264,8 +266,8 @@ export function Building({ spec, timeOfDay }: BuildingProps) {
                   map={signTexture}
                   roughness={0.5}
                   metalness={0.04}
-                  emissive={isSunset ? signBg : '#000000'}
-                  emissiveIntensity={isSunset ? 0.3 : 0}
+                  emissive={isLit ? signBg : '#000000'}
+                  emissiveIntensity={isNight ? 0.78 : isSunset ? 0.3 : 0}
                 />
               </mesh>
             </group>
@@ -292,9 +294,19 @@ export function Building({ spec, timeOfDay }: BuildingProps) {
                   <mesh position={[0, 0, 0.068]}>
                     <planeGeometry args={[1.28, 1.12]} />
                     <meshStandardMaterial
-                      color={isSunset ? '#e59d54' : '#3a5668'}
-                      emissive={isSunset ? '#c97228' : '#000000'}
-                      emissiveIntensity={isSunset && (wi + fl) % 2 === 0 ? 0.45 : 0}
+                      color={isLit ? (isNight ? '#ffe3a3' : '#e59d54') : '#3a5668'}
+                      emissive={isLit ? (isNight ? '#f5a623' : '#c97228') : '#000000'}
+                      emissiveIntensity={
+                        (wi + fl) % 2 === 0
+                          ? isNight
+                            ? 1.05
+                            : isSunset
+                              ? 0.45
+                              : 0
+                          : isNight && (wi + fl * 3) % 3 === 1
+                            ? 0.55
+                            : 0
+                      }
                       roughness={0.22}
                       metalness={0.62}
                     />
@@ -316,7 +328,9 @@ export function Building({ spec, timeOfDay }: BuildingProps) {
                 >
                   <planeGeometry args={[1.4, 1.12]} />
                   <meshStandardMaterial
-                    color={isSunset ? '#d88e48' : '#3d5a6d'}
+                    color={isLit ? (isNight ? '#e8b66c' : '#d88e48') : '#3d5a6d'}
+                    emissive={isNight && fl % 2 === 0 ? '#d98a2b' : '#000000'}
+                    emissiveIntensity={isNight && fl % 2 === 0 ? 0.6 : 0}
                     roughness={0.28}
                     metalness={0.55}
                   />

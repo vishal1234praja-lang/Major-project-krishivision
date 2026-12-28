@@ -31,6 +31,7 @@ export function bindKeyboardInput(
   onReset?: () => void,
   onToggleHud?: () => void,
   onToggleMap?: () => void,
+  onTalk?: () => void,
 ): () => void {
   const handleKeyDown = (e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement | null)?.tagName;
@@ -83,6 +84,9 @@ export function bindKeyboardInput(
         break;
       case 'KeyM':
         if (!e.repeat) onToggleMap?.();
+        break;
+      case 'KeyF':
+        if (!e.repeat) onTalk?.();
         break;
     }
   };

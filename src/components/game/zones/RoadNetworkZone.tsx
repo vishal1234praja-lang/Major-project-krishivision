@@ -17,6 +17,8 @@ const _color = new THREE.Color();
  */
 export function RoadNetworkZone({ timeOfDay }: { timeOfDay: TimeOfDay }) {
   const isSunset = timeOfDay === 'sunset';
+  const isNight = timeOfDay === 'night';
+  const isLit = isSunset || isNight;
   const roadTex = useMemo(() => createRoadTexture(12, 8), []);
   const sidewalkTex = useMemo(() => createSidewalkTexture(14, 14, 8), []);
 
@@ -166,9 +168,9 @@ export function RoadNetworkZone({ timeOfDay }: { timeOfDay: TimeOfDay }) {
       <instancedMesh ref={lampBulbRef} args={[undefined, undefined, lamps.length]}>
         <boxGeometry args={[0.5, 0.1, 0.28]} />
         <meshStandardMaterial
-          color={isSunset ? '#ffe29a' : '#f1f5f9'}
-          emissive={isSunset ? '#ffae3b' : '#ffffff'}
-          emissiveIntensity={isSunset ? 2.1 : 0.1}
+          color={isLit ? '#ffe8a8' : '#f1f5f9'}
+          emissive={isLit ? '#ffb347' : '#ffffff'}
+          emissiveIntensity={isNight ? 3.2 : isSunset ? 2.1 : 0.1}
           roughness={0.2}
         />
       </instancedMesh>

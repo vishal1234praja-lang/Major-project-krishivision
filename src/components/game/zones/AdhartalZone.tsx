@@ -27,7 +27,8 @@ const _color = new THREE.Color();
  * street vendors, parked autos/cars, instanced trees, streetlights, electric poles & cables.
  */
 export function AdhartalZone({ timeOfDay }: { timeOfDay: TimeOfDay }) {
-  const isSunset = timeOfDay === 'sunset';
+  const isSunset = timeOfDay === 'sunset' || timeOfDay === 'night';
+  const isNight = timeOfDay === 'night';
   const cx = ADHARTAL_CENTER.x;
   const cz = ADHARTAL_CENTER.z;
   const baseY = ADHARTAL_CENTER.sidewalkHeight;
@@ -376,7 +377,7 @@ export function AdhartalZone({ timeOfDay }: { timeOfDay: TimeOfDay }) {
         <meshStandardMaterial
           color={isSunset ? '#ffe29a' : '#f1f5f9'}
           emissive={isSunset ? '#ffae3b' : '#ffffff'}
-          emissiveIntensity={isSunset ? 2.1 : 0.12}
+          emissiveIntensity={isNight ? 3.2 : isSunset ? 2.1 : 0.12}
           roughness={0.2}
         />
       </instancedMesh>

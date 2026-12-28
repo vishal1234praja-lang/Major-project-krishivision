@@ -6,11 +6,13 @@ import {
   LogIn,
   LogOut,
   MapPin,
+  Maximize2,
+  Minimize2,
   RotateCcw,
+  Settings,
   Smartphone,
-  Sun,
-  Sunset,
 } from 'lucide-react';
+import type { AudioSettings, WeatherKind, WorldEnvState } from '../../game/environment/worldEnv';
 import { getJabalpurZoneName } from '../../game/zones/civicCentreData';
 import type {
   InputState,
@@ -32,6 +34,12 @@ import { FullScreenMap } from './navigation/FullScreenMap';
 import { MiniMap } from './navigation/MiniMap';
 import { MobileDrivingControls } from './vehicle/MobileDrivingControls';
 import { Speedometer } from './vehicle/Speedometer';
+import type { InteractiveNpcSpec } from '../../game/cityLife/types';
+import { NpcDialogueCard } from './cityLife/NpcDialogueCard';
+import {
+  EnvironmentClockChip,
+  EnvironmentSettingsPanel,
+} from './EnvironmentSettingsPanel';
 
 export type QuickTravelZone =
   | 'gol_bazar'
@@ -63,8 +71,16 @@ interface GameHUDProps {
   isDriving: boolean;
   isNearVehicle: boolean;
   onTriggerInteract: () => void;
-  timeOfDay: TimeOfDay;
-  onToggleTimeOfDay: () => void;
+  envStateRef: MutableRefObject<WorldEnvState>;
+  weather: WeatherKind;
+  clockPaused: boolean;
+  clockSpeedMode: 'slow' | 'normal' | 'fast';
+  audioSettings: AudioSettings;
+  onSetClockHours: (h: number) => void;
+  onToggleClockPaused: () => void;
+  onSetClockSpeedMode: (mode: 'slow' | 'normal' | 'fast') => void;
+  onSetWeather: (w: WeatherKind) => void;
+  onUpdateAudio: (patch: Partial<AudioSettings>) => void;
   onReset: () => void;
   onQuickTravel: (zone: QuickTravelZone) => void;
   onRequestPointerLock: () => void;
@@ -76,6 +92,12 @@ interface GameHUDProps {
   gpsDestinationId: GpsDestinationId | null;
   onSelectGpsDestination: (id: GpsDestinationId) => void;
   onCancelGps: () => void;
+  nearbyNpc: InteractiveNpcSpec | null;
+  activeNpc: InteractiveNpcSpec | null;
+  onTalkNpc: (npc: InteractiveNpcSpec) => void;
+  onCloseNpc: () => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
 }
 
 export function GameHUD({
@@ -86,8 +108,16 @@ export function GameHUD({
   isDriving,
   isNearVehicle,
   onTriggerInteract,
-  timeOfDay,
-  onToggleTimeOfDay,
+  envStateRef,
+  weather,
+  clockPaused,
+  clockSpeedMode,
+  audioSettings,
+  onSetClockHours,
+  onToggleClockPaused,
+  onSetClockSpeedMode,
+  onSetWeather,
+  onUpdateAudio,
   onReset,
   onQuickTravel,
   onRequestPointerLock,
@@ -99,11 +129,19 @@ export function GameHUD({
   gpsDestinationId,
   onSelectGpsDestination,
   onCancelGps,
+  nearbyNpc,
+  activeNpc,
+  onTalkNpc,
+  onCloseNpc,
+  isFullscreen,
+  onToggleFullscreen,
 }: GameHUDProps) {
   const [autoTouch, setAutoTouch] = useState(false);
   const [forceTouch, setForceTouch] = useState(false);
   const [zoneName, setZoneName] = useState('Memorial Forecourt');
   const [travelMenuOpen, setTravelMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [clockHoursUI, setClockHoursUI] = useState(() => envStateRef.current.clockHours);
   const travelMenuRef = useRef<HTMLDivElement>(null);
   const activeRouteRef = useRef<GpsRouteResult | null>(null);
   const [gpsHudInfo, setGpsHudInfo] = useState<{
@@ -161,6 +199,7 @@ export function GameHUD({
       const p = isDriving ? vehicleStateRef.current.position : playerStateRef.current.position;
       const next = getJabalpurZoneName(p.x, p.z);
       setZoneName((prev) => (prev === next ? prev : next));
+      setClockHoursUI(envStateRef.current.clockHours);
 
       if (gpsDestinationId) {
         const yaw = cameraYawRef.current;
@@ -186,19 +225,19 @@ export function GameHUD({
       }
     }, 250);
     return () => window.clearInterval(id);
-  }, [isDriving, playerStateRef, vehicleStateRef, gpsDestinationId, cameraYawRef]);
+  }, [isDriving, playerStateRef, vehicleStateRef, gpsDestinationId, cameraYawRef, envStateRef]);
 
   const showTouchControls = autoTouch || forceTouch;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
       {/* Minimal top-left title and live district / mode indicator */}
-      <header className="pointer-events-none fixed left-4 top-4 sm:left-6 sm:top-5">
-        <div className="rounded-md bg-gradient-to-r from-[#161512]/78 via-[#161512]/50 to-transparent px-3.5 py-2">
-          <h1 className="text-2xl sm:text-3xl font-bold leading-none tracking-tight text-[#fdf9f0]">
+      <header className="safe-top-left pointer-events-none fixed">
+        <div className="rounded-md bg-gradient-to-r from-[#161512]/78 via-[#161512]/50 to-transparent px-3 py-1.5 sm:px-3.5 sm:py-2">
+          <h1 className="landscape-title text-xl sm:text-3xl font-bold leading-none tracking-tight text-[#fdf9f0]">
             GTA Jabalpur
           </h1>
-          <div className="mt-1 flex items-center gap-2 text-xs font-medium text-stone-200/95">
+          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-stone-200/95">
             <span>{zoneName}</span>
             {isDriving && (
               <>
@@ -207,26 +246,66 @@ export function GameHUD({
               </>
             )}
           </div>
+          {!mapOpen && (
+            <EnvironmentClockChip
+              clockHours={clockHoursUI}
+              weather={weather}
+              muted={audioSettings.muted}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onToggleMute={() => onUpdateAudio({ muted: !audioSettings.muted })}
+            />
+          )}
         </div>
       </header>
 
-      {/* Speedometer when driving */}
+      {/* Full Time, Weather & Audio Settings modal */}
+      <EnvironmentSettingsPanel
+        open={settingsOpen}
+        onToggleOpen={() => setSettingsOpen((prev) => !prev)}
+        clockHours={clockHoursUI}
+        clockPaused={clockPaused}
+        clockSpeedMode={clockSpeedMode}
+        weather={weather}
+        audioSettings={audioSettings}
+        onSetClockHours={(h) => {
+          onSetClockHours(h);
+          setClockHoursUI(h);
+        }}
+        onToggleClockPaused={onToggleClockPaused}
+        onSetClockSpeedMode={onSetClockSpeedMode}
+        onSetWeather={onSetWeather}
+        onUpdateAudio={onUpdateAudio}
+      />
+
+      {/* Speedometer when driving (pinned cleanly below top-left title, clear of Mini-Map) */}
       {isDriving && (
         <Speedometer vehicleStateRef={vehicleStateRef} compact={showTouchControls} />
       )}
 
       {/* Contextual Enter Motorcycle prompt (works on both desktop and mobile!) */}
       {!isDriving && isNearVehicle && (
-        <div className="pointer-events-auto fixed bottom-24 left-1/2 z-30 -translate-x-1/2">
+        <div className="pointer-events-auto fixed bottom-16 sm:bottom-24 left-1/2 z-30 -translate-x-1/2">
           <button
             type="button"
             onClick={onTriggerInteract}
-            className="flex items-center gap-2 rounded-lg border border-amber-300/60 bg-[#1b1a17]/90 px-4 py-2.5 text-sm font-semibold text-[#fdf9f0] shadow-lg transition-colors hover:bg-amber-500 hover:text-stone-950 whitespace-nowrap"
+            className="flex items-center gap-2 rounded-lg border border-amber-300/60 bg-[#1b1a17]/90 px-4 py-2 text-xs sm:text-sm font-semibold text-[#fdf9f0] shadow-lg transition-colors hover:bg-amber-500 hover:text-stone-950 whitespace-nowrap"
           >
             <LogIn className="h-4 w-4 text-amber-300" />
             <span>{showTouchControls ? 'Enter Motorcycle' : 'Press E · Ride Motorcycle'}</span>
           </button>
         </div>
+      )}
+
+      {/* Contextual NPC Talk prompt & dialogue conversation card */}
+      {!mapOpen && (
+        <NpcDialogueCard
+          nearbyNpc={nearbyNpc}
+          activeNpc={activeNpc}
+          onTalk={onTalkNpc}
+          onClose={onCloseNpc}
+          isTouch={showTouchControls}
+          isDriving={isDriving}
+        />
       )}
 
       {/* Top-right rotating circular GTA Mini-Map & active GPS guidance card */}
@@ -269,7 +348,7 @@ export function GameHUD({
         ))}
 
       {/* Unified collapsible bottom control dock */}
-      <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 flex max-w-[min(920px,94vw)] -translate-x-1/2 flex-col items-center">
+      <div className="safe-bottom-center pointer-events-none fixed left-1/2 z-20 flex max-w-[min(920px,92vw)] -translate-x-1/2 flex-col items-center">
         <button
           type="button"
           onClick={onToggleHud}
@@ -315,6 +394,8 @@ export function GameHUD({
                   <span aria-hidden="true">·</span>
                   <span>E Ride</span>
                   <span aria-hidden="true">·</span>
+                  <span>F Talk</span>
+                  <span aria-hidden="true">·</span>
                   <span>M Map</span>
                 </>
               )}
@@ -337,20 +418,11 @@ export function GameHUD({
 
               <button
                 type="button"
-                onClick={onToggleTimeOfDay}
+                onClick={() => setSettingsOpen(true)}
                 className="flex items-center gap-1.5 rounded-md bg-white/10 px-3 py-1.5 text-xs font-medium text-stone-100 transition-colors hover:bg-white/20 whitespace-nowrap shrink-0"
               >
-                {timeOfDay === 'day' ? (
-                  <>
-                    <Sunset className="h-3.5 w-3.5 text-amber-300" />
-                    <span>Sunset</span>
-                  </>
-                ) : (
-                  <>
-                    <Sun className="h-3.5 w-3.5 text-amber-300" />
-                    <span>Daylight</span>
-                  </>
-                )}
+                <Settings className="h-3.5 w-3.5 text-amber-300" />
+                <span>Settings</span>
               </button>
 
               {!autoTouch && (
@@ -425,6 +497,26 @@ export function GameHUD({
                   </div>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={onToggleFullscreen}
+                aria-pressed={isFullscreen}
+                title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                className="flex items-center gap-1.5 rounded-md bg-white/10 px-3 py-1.5 text-xs font-medium text-stone-100 transition-colors hover:bg-white/20 whitespace-nowrap shrink-0"
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 className="h-3.5 w-3.5 text-amber-300" />
+                    <span>Exit FS</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="h-3.5 w-3.5 text-amber-300" />
+                    <span>Fullscreen</span>
+                  </>
+                )}
+              </button>
 
               <button
                 type="button"

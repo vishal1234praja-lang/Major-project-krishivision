@@ -6,7 +6,7 @@ import { GOL_BAZAR_CAMERA_AABBS, GOL_BAZAR_CONFIG } from '../../game/zones/golBa
 import { ADHARTAL_CAMERA_AABBS } from '../../game/zones/adhartalData';
 import { MADAN_CAMERA_AABBS } from '../../game/zones/madanMahalData';
 import { SADAR_CAMERA_AABBS } from '../../game/zones/sadarData';
-import type { AABBCollider, InputState, VehicleRuntimeState } from '../../game/types';
+import type { AABBCollider, InputState, PlayerRuntimeState, VehicleRuntimeState } from '../../game/types';
 
 const ALL_CAMERA_AABBS: AABBCollider[] = [
   ...GOL_BAZAR_CAMERA_AABBS,
@@ -18,6 +18,7 @@ const ALL_CAMERA_AABBS: AABBCollider[] = [
 
 interface ThirdPersonCameraProps {
   playerPosRef: MutableRefObject<THREE.Vector3>;
+  playerStateRef?: MutableRefObject<PlayerRuntimeState>;
   vehiclePosRef: MutableRefObject<THREE.Vector3>;
   vehicleYawRef: MutableRefObject<number>;
   vehicleStateRef: MutableRefObject<VehicleRuntimeState>;
@@ -32,15 +33,18 @@ const _desiredCamPos = new THREE.Vector3();
 const _currentLookAt = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
 
-const WALK_DISTANCE = 6.6;
+const WALK_DISTANCE = 5.9;
+const RUN_DISTANCE = 6.7;
+const SPRINT_DISTANCE = 7.5;
 const DRIVE_DISTANCE = 7.8;
-const MIN_DISTANCE = 3.2;
+const MIN_DISTANCE = 3.0;
 const MAX_DISTANCE = 12.5;
 const DEFAULT_PITCH = 0.2;
 const DRIVE_PITCH = 0.22;
 const MIN_PITCH = -0.18;
 const MAX_PITCH = 0.92;
-const WALK_LOOK_HEIGHT = 1.28;
+const WALK_LOOK_HEIGHT = 1.36;
+const SPRINT_LOOK_HEIGHT = 1.44;
 const DRIVE_LOOK_HEIGHT = 1.52;
 const MOUSE_SENSITIVITY = 0.0042;
 const TOUCH_SENSITIVITY = 0.0062;
@@ -114,6 +118,7 @@ function rayAABB(
 
 export function ThirdPersonCamera({
   playerPosRef,
+  playerStateRef,
   vehiclePosRef,
   vehicleYawRef,
   vehicleStateRef,
@@ -125,6 +130,7 @@ export function ThirdPersonCamera({
   const { camera, gl } = useThree();
   const pitchRef = useRef(DEFAULT_PITCH);
   const distanceRef = useRef(WALK_DISTANCE);
+  const userZoomOffsetRef = useRef(0);
   const manualLookTimerRef = useRef(0);
   const initializedRef = useRef(false);
   const wasDrivingRef = useRef(false);
@@ -135,6 +141,7 @@ export function ThirdPersonCamera({
     cameraYawRef.current = GOL_BAZAR_CONFIG.spawnYaw;
     pitchRef.current = isDriving ? DRIVE_PITCH : DEFAULT_PITCH;
     distanceRef.current = isDriving ? DRIVE_DISTANCE : WALK_DISTANCE;
+    userZoomOffsetRef.current = 0;
     manualLookTimerRef.current = 0;
   }, [resetCounter, cameraYawRef, isDriving]);
 
@@ -289,29 +296,52 @@ export function ThirdPersonCamera({
     }
 
     if (input.zoomDelta !== 0) {
-      distanceRef.current = THREE.MathUtils.clamp(
-        distanceRef.current + input.zoomDelta,
-        MIN_DISTANCE,
-        MAX_DISTANCE,
+      userZoomOffsetRef.current = THREE.MathUtils.clamp(
+        userZoomOffsetRef.current + input.zoomDelta,
+        -2.6,
+        5.0,
       );
       input.zoomDelta = 0;
     }
 
-    // Choose follow target (motorcycle or standing player)
+    // Choose follow target (motorcycle or standing/running player)
+    const pState = playerStateRef?.current;
+    const pSpeed = !isDriving && pState ? pState.speed : 0;
+    const pRunBlend = THREE.MathUtils.clamp((pSpeed - 4.4) / 1.4, 0, 1);
+    const pSprintBlend =
+      !isDriving && pState?.isSprinting
+        ? THREE.MathUtils.clamp((pSpeed - 6.2) / 2.6, 0, 1)
+        : 0;
+
     if (isDriving) {
       const vPos = vehiclePosRef.current;
       _targetPos.set(vPos.x, vPos.y + DRIVE_LOOK_HEIGHT - 0.52, vPos.z);
     } else {
       const pPos = playerPosRef.current;
-      _targetPos.set(pPos.x, pPos.y + WALK_LOOK_HEIGHT - 0.55, pPos.z);
+      const lookHeight = THREE.MathUtils.lerp(WALK_LOOK_HEIGHT, SPRINT_LOOK_HEIGHT, pSprintBlend);
+      _targetPos.set(pPos.x, pPos.y + lookHeight - 0.55, pPos.z);
     }
 
-    // Subtle dynamic FOV boost when speeding on the motorcycle
+    // Adapt camera distance smoothly for idle/walk/run/sprint + preserve user scroll zoom offset
+    const baseDist = isDriving
+      ? DRIVE_DISTANCE
+      : THREE.MathUtils.lerp(
+          THREE.MathUtils.lerp(WALK_DISTANCE, RUN_DISTANCE, pRunBlend),
+          SPRINT_DISTANCE,
+          pSprintBlend,
+        );
+    const desiredDist = THREE.MathUtils.clamp(
+      baseDist + userZoomOffsetRef.current,
+      MIN_DISTANCE,
+      MAX_DISTANCE,
+    );
+    distanceRef.current = THREE.MathUtils.damp(distanceRef.current, desiredDist, 6.2, dt);
+
+    // Subtle dynamic FOV boost when sprinting on foot or speeding on the motorcycle
     if (camera instanceof THREE.PerspectiveCamera) {
-      const speedNorm = isDriving
-        ? THREE.MathUtils.clamp(Math.abs(vehicleStateRef.current.forwardSpeed) / 24, 0, 1)
-        : 0;
-      const targetFov = 56 + speedNorm * 8;
+      const targetFov = isDriving
+        ? 56 + THREE.MathUtils.clamp(Math.abs(vehicleStateRef.current.forwardSpeed) / 24, 0, 1) * 8
+        : 56 + pSprintBlend * 4.2;
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 5, dt);
         camera.updateProjectionMatrix();

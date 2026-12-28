@@ -2,6 +2,9 @@ import { type MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { CapsuleCollider, type RapierRigidBody, RigidBody } from '@react-three/rapier';
 import * as THREE from 'three';
+import { PlayerAnimationController } from '../../game/character/playerAnimations';
+import { buildYoungIndianMaleRig } from '../../game/character/playerRig';
+import type { TrafficVehicleRuntime } from '../../game/cityLife/types';
 import { GOL_BAZAR_CONFIG } from '../../game/zones/golBazarData';
 import type { InputState, PlayerRuntimeState } from '../../game/types';
 
@@ -10,8 +13,10 @@ interface PlayerProps {
   cameraYawRef: MutableRefObject<number>;
   playerPosRef: MutableRefObject<THREE.Vector3>;
   playerStateRef: MutableRefObject<PlayerRuntimeState>;
+  trafficRuntimeRef?: MutableRefObject<TrafficVehicleRuntime[]>;
   resetCounter: number;
   isDriving: boolean;
+  enterAnimSeq?: number;
   exitSignal: { x: number; y: number; z: number; yaw: number; seq: number } | null;
   teleportSignal?: { x: number; y: number; z: number; yaw: number; seq: number } | null;
 }
@@ -42,47 +47,45 @@ export function Player({
   cameraYawRef,
   playerPosRef,
   playerStateRef,
+  trafficRuntimeRef,
   resetCounter,
   isDriving,
+  enterAnimSeq = 0,
   exitSignal,
   teleportSignal,
 }: PlayerProps) {
   const bodyRef = useRef<RapierRigidBody>(null);
   const visualGroupRef = useRef<THREE.Group>(null);
-  const leftArmRef = useRef<THREE.Group>(null);
-  const rightArmRef = useRef<THREE.Group>(null);
-  const leftLegRef = useRef<THREE.Group>(null);
-  const rightLegRef = useRef<THREE.Group>(null);
-  const bodyTiltRef = useRef<THREE.Group>(null);
+  const contactShadowRef = useRef<THREE.Mesh>(null);
 
-  const headingRef = useRef(Math.PI); // Math.PI = facing -Z (down Sadar Main Road)
-  const walkPhaseRef = useRef(0);
+  const headingRef = useRef(Math.PI); // Math.PI = facing -Z down main road
   const curVelX = useRef(0);
   const curVelZ = useRef(0);
+  const wasGroundedRef = useRef(true);
+  const lastEnterSeqRef = useRef(0);
 
-  // Soft radial contact shadow texture for grounded feet
-  const contactShadowTex = useMemo(() => {
-    const size = 64;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d')!;
-    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    grad.addColorStop(0, 'rgba(0,0,0,0.48)');
-    grad.addColorStop(0.65, 'rgba(0,0,0,0.18)');
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.needsUpdate = true;
-    return tex;
+  // Build articulated young Indian male character rig + Three.js AnimationMixer once
+  const character = useMemo(() => {
+    const rig = buildYoungIndianMaleRig();
+    const animController = new PlayerAnimationController(rig.root);
+    return { rig, animController };
   }, []);
 
   useEffect(() => {
     return () => {
-      contactShadowTex.dispose();
+      character.animController.dispose();
+      character.rig.dispose();
     };
-  }, [contactShadowTex]);
+  }, [character]);
+
+  // Trigger mount animation when player starts getting onto motorcycle
+  useEffect(() => {
+    if (enterAnimSeq === 0 || enterAnimSeq === lastEnterSeqRef.current) return;
+    lastEnterSeqRef.current = enterAnimSeq;
+    curVelX.current = 0;
+    curVelZ.current = 0;
+    character.animController.triggerEnterVehicle();
+  }, [enterAnimSeq, character]);
 
   // Reset player position when user presses R or clicks Reset
   useEffect(() => {
@@ -92,23 +95,27 @@ export function Player({
     bodyRef.current.setLinvel({ x: 0, y: 0, z: 0 }, true);
     curVelX.current = 0;
     curVelZ.current = 0;
+    wasGroundedRef.current = true;
     headingRef.current = Math.PI;
     cameraYawRef.current = GOL_BAZAR_CONFIG.spawnYaw;
-  }, [resetCounter, cameraYawRef]);
+    character.animController.forceIdle();
+  }, [resetCounter, cameraYawRef, character]);
 
-  // Restore player safely beside the motorcycle when exiting
+  // Restore player safely beside the motorcycle when exiting & play dismount clip
   useEffect(() => {
     if (!exitSignal || !bodyRef.current) return;
     bodyRef.current.setTranslation({ x: exitSignal.x, y: exitSignal.y, z: exitSignal.z }, true);
     bodyRef.current.setLinvel({ x: 0, y: 0, z: 0 }, true);
     curVelX.current = 0;
     curVelZ.current = 0;
+    wasGroundedRef.current = true;
     headingRef.current = exitSignal.yaw;
     playerPosRef.current.set(exitSignal.x, exitSignal.y, exitSignal.z);
     playerStateRef.current.position.x = exitSignal.x;
     playerStateRef.current.position.y = exitSignal.y;
     playerStateRef.current.position.z = exitSignal.z;
-  }, [exitSignal, playerPosRef, playerStateRef]);
+    character.animController.triggerExitVehicle();
+  }, [exitSignal, playerPosRef, playerStateRef, character]);
 
   // Quick travel between Jabalpur zones while walking
   useEffect(() => {
@@ -120,17 +127,21 @@ export function Player({
     bodyRef.current.setLinvel({ x: 0, y: 0, z: 0 }, true);
     curVelX.current = 0;
     curVelZ.current = 0;
+    wasGroundedRef.current = true;
     headingRef.current = Math.PI;
     cameraYawRef.current = teleportSignal.yaw;
     playerPosRef.current.set(teleportSignal.x, teleportSignal.y, teleportSignal.z);
     playerStateRef.current.position.x = teleportSignal.x;
     playerStateRef.current.position.y = teleportSignal.y;
     playerStateRef.current.position.z = teleportSignal.z;
-  }, [teleportSignal, isDriving, cameraYawRef, playerPosRef, playerStateRef]);
+    character.animController.forceIdle();
+  }, [teleportSignal, isDriving, cameraYawRef, playerPosRef, playerStateRef, character]);
 
   useFrame((_, rawDelta) => {
     const body = bodyRef.current;
     if (!body) return;
+
+    const dt = Math.min(rawDelta, 0.05);
 
     // While riding the motorcycle, freeze walking body safely below the street so it cannot collide
     if (isDriving) {
@@ -140,12 +151,11 @@ export function Player({
       body.setTranslation({ x: 0, y: -25, z: 0 }, true);
       playerStateRef.current.isMoving = false;
       playerStateRef.current.speed = 0;
+      playerStateRef.current.isSprinting = false;
       return;
     }
 
-    const dt = Math.min(rawDelta, 0.05);
     const input = inputRef.current;
-
     const pos = body.translation();
     const linvel = body.linvel();
     playerPosRef.current.set(pos.x, pos.y, pos.z);
@@ -182,7 +192,9 @@ export function Player({
     }
 
     const isSprinting = hasMove && (input.sprint || input.touchSprint);
-    const targetSpeed = hasMove ? (isSprinting ? SPRINT_SPEED : WALK_SPEED) * Math.min(inputLen, 1) : 0;
+    const targetSpeed = hasMove
+      ? (isSprinting ? SPRINT_SPEED : WALK_SPEED) * Math.min(inputLen, 1)
+      : 0;
     const targetVx = _moveDir.x * targetSpeed;
     const targetVz = _moveDir.z * targetSpeed;
 
@@ -191,13 +203,68 @@ export function Player({
     curVelX.current += (targetVx - curVelX.current) * blend;
     curVelZ.current += (targetVz - curVelZ.current) * blend;
 
+    // Gentle solid-obstacle separation against active AI traffic vehicles (prevents walking through cars/buses/autos)
+    const traffic = trafficRuntimeRef?.current;
+    if (traffic && traffic.length > 0) {
+      let pushX = 0;
+      let pushZ = 0;
+      for (let i = 0; i < traffic.length; i++) {
+        const v = traffic[i];
+        if (!v.active) continue;
+        const dx = pos.x - v.x;
+        const dz = pos.z - v.z;
+        const approxR = v.halfLen + 1.0;
+        if (Math.abs(dx) > approxR || Math.abs(dz) > approxR) continue;
+
+        // Transform player offset into vehicle local frame (vehicle forward = +Z)
+        const sinY = Math.sin(v.yaw);
+        const cosY = Math.cos(v.yaw);
+        const localX = dx * cosY - dz * sinY;
+        const localZ = dx * sinY + dz * cosY;
+
+        const padX = v.halfWid + CAPSULE_RADIUS + 0.06;
+        const padZ = v.halfLen + CAPSULE_RADIUS + 0.06;
+        if (Math.abs(localX) < padX && Math.abs(localZ) < padZ) {
+          const penX = padX - Math.abs(localX);
+          const penZ = padZ - Math.abs(localZ);
+          let lpx = 0;
+          let lpz = 0;
+          if (penX < penZ) {
+            lpx = localX >= 0 ? penX : -penX;
+          } else {
+            lpz = localZ >= 0 ? penZ : -penZ;
+          }
+          // Rotate separation vector back to world space
+          pushX += lpx * cosY + lpz * sinY;
+          pushZ += -lpx * sinY + lpz * cosY;
+        }
+      }
+      if (pushX !== 0 || pushZ !== 0) {
+        const pLen = Math.hypot(pushX, pushZ);
+        const nx = pushX / pLen;
+        const nz = pushZ / pLen;
+        const intoVel = curVelX.current * nx + curVelZ.current * nz;
+        if (intoVel < 0) {
+          curVelX.current -= intoVel * nx;
+          curVelZ.current -= intoVel * nz;
+        }
+        body.setTranslation(
+          { x: pos.x + pushX * 0.55, y: pos.y, z: pos.z + pushZ * 0.55 },
+          true,
+        );
+      }
+    }
+
     // Ground detection works on flat roads, sloped hill ramps, and elevated Madan Mahal Fort summit
     const isGrounded = Math.abs(linvel.y) < 0.85;
+    const justLanded = !wasGroundedRef.current && isGrounded;
 
     let nextVy = linvel.y;
+    let justJumped = false;
     if (input.jumpQueued) {
       if (isGrounded) {
         nextVy = JUMP_SPEED;
+        justJumped = true;
       }
       input.jumpQueued = false;
     }
@@ -209,6 +276,8 @@ export function Player({
       body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       curVelX.current = 0;
       curVelZ.current = 0;
+      wasGroundedRef.current = true;
+      character.animController.forceIdle();
       return;
     }
 
@@ -219,47 +288,44 @@ export function Player({
 
     const horizSpeed = Math.hypot(curVelX.current, curVelZ.current);
 
-    // Smoothly orient character mesh toward movement direction
-    if (hasMove && horizSpeed > 0.25) {
-      // Visual character faces local +Z when rotation.y = 0, so atan2(dx, dz) points its front forward
+    // Smoothly orient character mesh toward movement direction & track turn rate for pivot animations
+    let turnRate = 0;
+    if (hasMove && horizSpeed > 0.16) {
       const targetHeading = Math.atan2(_moveDir.x, _moveDir.z);
       const diff = shortestAngleDiff(headingRef.current, targetHeading);
-      headingRef.current += diff * (1 - Math.exp(-12 * dt));
+      const step = diff * (1 - Math.exp(-11.5 * dt));
+      headingRef.current += step;
+      if (dt > 0.0001) {
+        turnRate = step / dt;
+      }
     }
 
     if (visualGroupRef.current) {
       visualGroupRef.current.rotation.y = headingRef.current;
     }
 
-    // Procedural limb swing & subtle bounce animation
-    const speedFactor = THREE.MathUtils.clamp(horizSpeed / WALK_SPEED, 0, 1.65);
-    if (speedFactor > 0.08 && isGrounded) {
-      walkPhaseRef.current += dt * (7.2 + speedFactor * 4.4);
-    } else if (!isGrounded) {
-      walkPhaseRef.current += dt * 2.0;
-    }
-
-    const phase = walkPhaseRef.current;
-    const swing = isGrounded ? Math.sin(phase) * 0.62 * Math.min(speedFactor, 1.25) : 0.35;
-    const bob = isGrounded ? Math.abs(Math.cos(phase)) * 0.065 * Math.min(speedFactor, 1.1) : 0;
-
-    if (leftArmRef.current) leftArmRef.current.rotation.x = -swing * 0.9;
-    if (rightArmRef.current) rightArmRef.current.rotation.x = swing * 0.9;
-    if (leftLegRef.current) leftLegRef.current.rotation.x = swing;
-    if (rightLegRef.current) rightLegRef.current.rotation.x = -swing;
-
-    if (bodyTiltRef.current) {
-      bodyTiltRef.current.position.y = bob;
-      const targetLean = isGrounded ? speedFactor * 0.07 : 0.1;
-      bodyTiltRef.current.rotation.x = THREE.MathUtils.damp(
-        bodyTiltRef.current.rotation.x,
-        targetLean,
-        10,
-        dt,
+    // Subtle grounded contact shadow response during jump
+    if (contactShadowRef.current) {
+      const shadowScale = isGrounded ? 1 : 0.72;
+      contactShadowRef.current.scale.setScalar(
+        THREE.MathUtils.damp(contactShadowRef.current.scale.x, shadowScale, 10, dt),
       );
     }
 
-    // Update shared mutable telemetry ref (read by HUD sparingly if needed)
+    // Advance Three.js AnimationMixer state machine with smooth crossfading
+    character.animController.update(dt, {
+      horizSpeed,
+      walkSpeed: WALK_SPEED,
+      isGrounded: isGrounded && !justJumped,
+      isSprinting,
+      turnRate,
+      justJumped,
+      justLanded,
+    });
+
+    wasGroundedRef.current = isGrounded && !justJumped;
+
+    // Update shared mutable telemetry ref
     playerStateRef.current.position.x = pos.x;
     playerStateRef.current.position.y = pos.y;
     playerStateRef.current.position.z = pos.z;
@@ -287,167 +353,30 @@ export function Player({
     >
       <CapsuleCollider args={[CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS]} friction={0} />
 
-      {/* Grounded contact shadow directly beneath feet */}
+      {/* Grounded contact shadow directly beneath sneakers */}
       <mesh
+        ref={contactShadowRef}
         visible={!isDriving}
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, -FOOT_OFFSET + 0.048, 0]}
       >
-        <planeGeometry args={[1.18, 1.18]} />
+        <planeGeometry args={[1.1, 1.1]} />
         <meshBasicMaterial
-          map={contactShadowTex}
+          map={character.rig.textures.contactShadowMap}
           transparent
           depthWrite={false}
-          opacity={0.72}
+          opacity={0.76}
         />
       </mesh>
 
-      {/* Stylized low-poly human character (facing +Z in local space) */}
+      {/* Articulated young Indian male 3D character rig driven by AnimationMixer */}
       <group
         ref={visualGroupRef}
         visible={!isDriving}
         position={[0, -FOOT_OFFSET, 0]}
         rotation={[0, Math.PI, 0]}
       >
-        <group ref={bodyTiltRef}>
-          {/* Legs (pivot at hip height y = 0.84) */}
-          <group ref={leftLegRef} position={[-0.14, 0.84, 0]}>
-            {/* Upper leg (jeans) */}
-            <mesh position={[0, -0.22, 0]} castShadow receiveShadow>
-              <boxGeometry args={[0.2, 0.44, 0.22]} />
-              <meshStandardMaterial color="#2f4f73" roughness={0.86} />
-            </mesh>
-            {/* Lower leg (jeans) */}
-            <mesh position={[0, -0.58, 0]} castShadow receiveShadow>
-              <boxGeometry args={[0.18, 0.38, 0.19]} />
-              <meshStandardMaterial color="#294666" roughness={0.88} />
-            </mesh>
-            {/* White/amber sneaker */}
-            <mesh position={[0, -0.78, 0.05]} castShadow>
-              <boxGeometry args={[0.19, 0.12, 0.3]} />
-              <meshStandardMaterial color="#ecebe4" roughness={0.7} />
-            </mesh>
-            <mesh position={[0, -0.825, 0.05]}>
-              <boxGeometry args={[0.2, 0.035, 0.31]} />
-              <meshStandardMaterial color="#242423" roughness={0.85} />
-            </mesh>
-          </group>
-
-          <group ref={rightLegRef} position={[0.14, 0.84, 0]}>
-            <mesh position={[0, -0.22, 0]} castShadow receiveShadow>
-              <boxGeometry args={[0.2, 0.44, 0.22]} />
-              <meshStandardMaterial color="#2f4f73" roughness={0.86} />
-            </mesh>
-            <mesh position={[0, -0.58, 0]} castShadow receiveShadow>
-              <boxGeometry args={[0.18, 0.38, 0.19]} />
-              <meshStandardMaterial color="#294666" roughness={0.88} />
-            </mesh>
-            <mesh position={[0, -0.78, 0.05]} castShadow>
-              <boxGeometry args={[0.19, 0.12, 0.3]} />
-              <meshStandardMaterial color="#ecebe4" roughness={0.7} />
-            </mesh>
-            <mesh position={[0, -0.825, 0.05]}>
-              <boxGeometry args={[0.2, 0.035, 0.31]} />
-              <meshStandardMaterial color="#242423" roughness={0.85} />
-            </mesh>
-          </group>
-
-          {/* Pelvis / belt */}
-          <mesh position={[0, 0.86, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.46, 0.16, 0.26]} />
-            <meshStandardMaterial color="#2b4159" roughness={0.88} />
-          </mesh>
-          <mesh position={[0, 0.93, 0]}>
-            <boxGeometry args={[0.47, 0.055, 0.27]} />
-            <meshStandardMaterial color="#26211c" roughness={0.55} metalness={0.2} />
-          </mesh>
-
-          {/* Torso (classic crisp casual tee inspired by GTA SA) */}
-          <mesh position={[0, 1.18, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.48, 0.52, 0.28]} />
-            <meshStandardMaterial color="#f1efe9" roughness={0.88} />
-          </mesh>
-          {/* Open dark-olive overshirt accents on shoulders/back */}
-          <mesh position={[0, 1.4, 0]} castShadow>
-            <boxGeometry args={[0.5, 0.12, 0.29]} />
-            <meshStandardMaterial color="#e5e1d8" roughness={0.88} />
-          </mesh>
-
-          {/* Arms (pivot at shoulder y = 1.38) */}
-          <group ref={leftArmRef} position={[-0.32, 1.38, 0]}>
-            {/* Short sleeve */}
-            <mesh position={[0, -0.09, 0]} castShadow>
-              <boxGeometry args={[0.17, 0.22, 0.18]} />
-              <meshStandardMaterial color="#f1efe9" roughness={0.88} />
-            </mesh>
-            {/* Skin arm */}
-            <mesh position={[0, -0.34, 0]} castShadow>
-              <boxGeometry args={[0.14, 0.36, 0.14]} />
-              <meshStandardMaterial color="#b47b50" roughness={0.78} />
-            </mesh>
-            {/* Watch detail */}
-            <mesh position={[0, -0.46, 0]}>
-              <boxGeometry args={[0.15, 0.05, 0.15]} />
-              <meshStandardMaterial color="#2c3034" roughness={0.35} metalness={0.7} />
-            </mesh>
-            {/* Hand */}
-            <mesh position={[0, -0.56, 0]}>
-              <boxGeometry args={[0.12, 0.12, 0.12]} />
-              <meshStandardMaterial color="#b47b50" roughness={0.78} />
-            </mesh>
-          </group>
-
-          <group ref={rightArmRef} position={[0.32, 1.38, 0]}>
-            <mesh position={[0, -0.09, 0]} castShadow>
-              <boxGeometry args={[0.17, 0.22, 0.18]} />
-              <meshStandardMaterial color="#f1efe9" roughness={0.88} />
-            </mesh>
-            <mesh position={[0, -0.34, 0]} castShadow>
-              <boxGeometry args={[0.14, 0.36, 0.14]} />
-              <meshStandardMaterial color="#b47b50" roughness={0.78} />
-            </mesh>
-            <mesh position={[0, -0.56, 0]}>
-              <boxGeometry args={[0.12, 0.12, 0.12]} />
-              <meshStandardMaterial color="#b47b50" roughness={0.78} />
-            </mesh>
-          </group>
-
-          {/* Neck */}
-          <mesh position={[0, 1.48, 0]}>
-            <cylinderGeometry args={[0.085, 0.095, 0.14, 7]} />
-            <meshStandardMaterial color="#a66f46" roughness={0.78} />
-          </mesh>
-
-          {/* Head */}
-          <group position={[0, 1.66, 0]}>
-            <mesh castShadow receiveShadow>
-              <boxGeometry args={[0.28, 0.3, 0.28]} />
-              <meshStandardMaterial color="#b47b50" roughness={0.76} />
-            </mesh>
-            {/* Short styled dark hair */}
-            <mesh position={[0, 0.12, -0.02]} castShadow>
-              <boxGeometry args={[0.3, 0.12, 0.3]} />
-              <meshStandardMaterial color="#1f1b18" roughness={0.92} />
-            </mesh>
-            <mesh position={[0, 0.03, -0.135]}>
-              <boxGeometry args={[0.28, 0.16, 0.06]} />
-              <meshStandardMaterial color="#1f1b18" roughness={0.92} />
-            </mesh>
-            {/* Subtle low-poly sunglasses/eyes on front (+Z) */}
-            <mesh position={[-0.065, 0.02, 0.145]}>
-              <boxGeometry args={[0.09, 0.055, 0.02]} />
-              <meshStandardMaterial color="#18181b" roughness={0.25} metalness={0.65} />
-            </mesh>
-            <mesh position={[0.065, 0.02, 0.145]}>
-              <boxGeometry args={[0.09, 0.055, 0.02]} />
-              <meshStandardMaterial color="#18181b" roughness={0.25} metalness={0.65} />
-            </mesh>
-            <mesh position={[0, 0.025, 0.144]}>
-              <boxGeometry args={[0.05, 0.018, 0.016]} />
-              <meshStandardMaterial color="#18181b" roughness={0.3} metalness={0.6} />
-            </mesh>
-          </group>
-        </group>
+        <primitive object={character.rig.root} />
       </group>
     </RigidBody>
   );

@@ -5,7 +5,6 @@ interface MobileControlsProps {
   inputRef: MutableRefObject<InputState>;
 }
 
-const STICK_RADIUS = 46;
 const LOOK_MULTIPLIER = 1.65;
 
 /**
@@ -30,25 +29,26 @@ export function MobileControls({ inputRef }: MobileControlsProps) {
       const el = baseRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
+      const maxRadius = Math.max(28, rect.width * 0.41);
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
       let dx = clientX - cx;
       let dy = clientY - cy;
       const dist = Math.hypot(dx, dy);
-      if (dist > STICK_RADIUS) {
-        dx = (dx / dist) * STICK_RADIUS;
-        dy = (dy / dist) * STICK_RADIUS;
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
       }
       setKnobOffset({ x: dx, y: dy });
 
       // Apply slight inner deadzone for smooth thumb control
-      const norm = Math.hypot(dx, dy) / STICK_RADIUS;
+      const norm = Math.hypot(dx, dy) / maxRadius;
       if (norm < 0.1) {
         inputRef.current.touchX = 0;
         inputRef.current.touchY = 0;
       } else {
-        inputRef.current.touchX = dx / STICK_RADIUS;
-        inputRef.current.touchY = -dy / STICK_RADIUS;
+        inputRef.current.touchX = dx / maxRadius;
+        inputRef.current.touchY = -dy / maxRadius;
       }
       inputRef.current.hasInteracted = true;
     },
@@ -162,7 +162,7 @@ export function MobileControls({ inputRef }: MobileControlsProps) {
       />
 
       {/* Left Virtual Movement Joystick */}
-      <div className="pointer-events-none fixed bottom-20 left-5 z-20 flex flex-col items-center">
+      <div className="safe-bottom-left pointer-events-none fixed z-20 flex flex-col items-center">
         <div
           ref={baseRef}
           role="application"
@@ -171,16 +171,16 @@ export function MobileControls({ inputRef }: MobileControlsProps) {
           onPointerMove={handleStickMove}
           onPointerUp={handleStickUp}
           onPointerCancel={handleStickUp}
-          className={`pointer-events-auto relative flex h-28 w-28 touch-none items-center justify-center rounded-full border transition-colors ${
+          className={`landscape-joystick pointer-events-auto relative flex h-28 w-28 touch-none items-center justify-center rounded-full border transition-colors ${
             stickActive
               ? 'border-amber-300/75 bg-[#1b1a17]/70'
               : 'border-white/25 bg-[#1b1a17]/52'
           }`}
         >
           {/* Subtle inner directional ring */}
-          <div className="pointer-events-none h-16 w-16 rounded-full border border-white/15" />
+          <div className="landscape-joystick-inner pointer-events-none h-16 w-16 rounded-full border border-white/15" />
           <div
-            className="pointer-events-none absolute h-12 w-12 rounded-full border border-amber-200/75 bg-amber-400/90 shadow-md"
+            className="landscape-joystick-knob pointer-events-none absolute h-12 w-12 rounded-full border border-amber-200/75 bg-amber-400/90 shadow-md"
             style={{
               transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
             }}
@@ -189,12 +189,12 @@ export function MobileControls({ inputRef }: MobileControlsProps) {
       </div>
 
       {/* Right Corner Action Buttons */}
-      <div className="pointer-events-auto fixed bottom-20 right-5 z-20 flex items-center gap-3">
+      <div className="safe-bottom-right pointer-events-auto fixed z-20 flex items-center gap-2.5">
         <button
           type="button"
           onPointerDown={toggleSprint}
           aria-pressed={sprintActive}
-          className={`flex h-14 w-14 touch-none items-center justify-center rounded-full border text-xs font-semibold tracking-wide transition-colors ${
+          className={`flex h-12 w-12 touch-none items-center justify-center rounded-full border text-[11px] font-semibold tracking-wide transition-colors sm:h-14 sm:w-14 sm:text-xs ${
             sprintActive
               ? 'border-amber-300 bg-amber-500 text-stone-950'
               : 'border-white/25 bg-[#1b1a17]/72 text-stone-100'
@@ -205,7 +205,7 @@ export function MobileControls({ inputRef }: MobileControlsProps) {
         <button
           type="button"
           onPointerDown={handleJump}
-          className="flex h-16 w-16 touch-none items-center justify-center rounded-full border border-white/30 bg-[#1b1a17]/78 text-xs font-semibold tracking-wide text-stone-100 active:bg-amber-500 active:text-stone-950"
+          className="flex h-14 w-14 touch-none items-center justify-center rounded-full border border-white/30 bg-[#1b1a17]/78 text-[11px] font-semibold tracking-wide text-stone-100 active:bg-amber-500 active:text-stone-950 sm:h-16 sm:w-16 sm:text-xs"
         >
           Jump
         </button>

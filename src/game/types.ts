@@ -1,4 +1,4 @@
-export type TimeOfDay = 'day' | 'sunset';
+export type TimeOfDay = 'day' | 'sunset' | 'night';
 
 export type BuildingStyle =
   | 'shopHouse'

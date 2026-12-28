@@ -430,7 +430,7 @@ function CivicInstancedAssets({ timeOfDay }: { timeOfDay: TimeOfDay }) {
         <meshStandardMaterial
           color={isSunset ? '#ffe29a' : '#f1f5f9'}
           emissive={isSunset ? '#ffae3b' : '#ffffff'}
-          emissiveIntensity={isSunset ? 2.1 : 0.12}
+          emissiveIntensity={isSunset ? 2.8 : 0.12}
           roughness={0.2}
         />
       </instancedMesh>
@@ -458,7 +458,7 @@ function CivicInstancedAssets({ timeOfDay }: { timeOfDay: TimeOfDay }) {
  * Civic Centre & Samdariya Mall Zone + seamless Marhatal Link Road connecting straight to Gol Bazar!
  */
 export function CivicCentreZone({ timeOfDay }: CivicCentreZoneProps) {
-  const isSunset = timeOfDay === 'sunset';
+  const isSunset = timeOfDay === 'sunset' || timeOfDay === 'night';
 
   const textures = useMemo(
     () => ({

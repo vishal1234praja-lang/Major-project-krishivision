@@ -90,18 +90,18 @@ export function MobileDrivingControls({ inputRef }: MobileDrivingControlsProps) 
         className="pointer-events-auto fixed inset-y-0 right-0 w-1/2 touch-none"
       />
 
-      {/* Exit Vehicle button */}
+      {/* Exit Vehicle button positioned safely above left steering pads (clear of right Mini-Map!) */}
       <button
         type="button"
         onPointerDown={handleExit}
-        className="pointer-events-auto fixed bottom-44 right-5 z-20 flex touch-none items-center gap-1.5 rounded-full border border-white/25 bg-[#1b1a17]/82 px-4 py-2 text-xs font-semibold text-stone-100 active:bg-red-500"
+        className="pointer-events-auto fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.5rem)] left-[max(0.9rem,env(safe-area-inset-left))] z-20 flex touch-none items-center gap-1.5 rounded-full border border-white/25 bg-[#1b1a17]/86 px-3.5 py-2 text-xs font-semibold text-stone-100 active:bg-red-500"
       >
-        <LogOut className="h-3.5 w-3.5" />
+        <LogOut className="h-3.5 w-3.5 text-amber-300" />
         <span>Exit</span>
       </button>
 
       {/* Bottom-left Steering Buttons */}
-      <div className="pointer-events-auto fixed bottom-20 left-5 z-20 flex items-center gap-3">
+      <div className="safe-bottom-left pointer-events-auto fixed z-20 flex items-center gap-2.5">
         <button
           type="button"
           aria-label="Steer Left"
@@ -109,7 +109,7 @@ export function MobileDrivingControls({ inputRef }: MobileDrivingControlsProps) 
           onPointerUp={setField('vehSteerLeft', false)}
           onPointerCancel={setField('vehSteerLeft', false)}
           onPointerLeave={setField('vehSteerLeft', false)}
-          className="flex h-16 w-16 touch-none items-center justify-center rounded-full border border-white/25 bg-[#1b1a17]/74 text-stone-100 active:bg-amber-500 active:text-stone-950"
+          className="flex h-14 w-14 touch-none items-center justify-center rounded-full border border-white/25 bg-[#1b1a17]/74 text-stone-100 active:bg-amber-500 active:text-stone-950 sm:h-16 sm:w-16"
         >
           <ArrowLeft className="h-6 w-6" />
         </button>
@@ -120,21 +120,21 @@ export function MobileDrivingControls({ inputRef }: MobileDrivingControlsProps) 
           onPointerUp={setField('vehSteerRight', false)}
           onPointerCancel={setField('vehSteerRight', false)}
           onPointerLeave={setField('vehSteerRight', false)}
-          className="flex h-16 w-16 touch-none items-center justify-center rounded-full border border-white/25 bg-[#1b1a17]/74 text-stone-100 active:bg-amber-500 active:text-stone-950"
+          className="flex h-14 w-14 touch-none items-center justify-center rounded-full border border-white/25 bg-[#1b1a17]/74 text-stone-100 active:bg-amber-500 active:text-stone-950 sm:h-16 sm:w-16"
         >
           <ArrowRight className="h-6 w-6" />
         </button>
       </div>
 
       {/* Bottom-right Brake/Reverse and Gas Pedals */}
-      <div className="pointer-events-auto fixed bottom-20 right-5 z-20 flex items-end gap-3">
+      <div className="safe-bottom-right pointer-events-auto fixed z-20 flex items-end gap-2.5">
         <button
           type="button"
           onPointerDown={setField('vehBrake', true)}
           onPointerUp={setField('vehBrake', false)}
           onPointerCancel={setField('vehBrake', false)}
           onPointerLeave={setField('vehBrake', false)}
-          className="flex h-16 w-16 touch-none items-center justify-center rounded-xl border border-red-300/35 bg-[#2a1919]/82 text-xs font-semibold text-red-100 active:bg-red-500 active:text-white"
+          className="flex h-14 w-14 touch-none items-center justify-center rounded-xl border border-red-300/35 bg-[#2a1919]/82 text-xs font-semibold text-red-100 active:bg-red-500 active:text-white sm:h-16 sm:w-16"
         >
           Brake
         </button>
@@ -144,7 +144,7 @@ export function MobileDrivingControls({ inputRef }: MobileDrivingControlsProps) 
           onPointerUp={setField('vehThrottle', false)}
           onPointerCancel={setField('vehThrottle', false)}
           onPointerLeave={setField('vehThrottle', false)}
-          className="flex h-20 w-18 touch-none items-center justify-center rounded-xl border border-amber-300/50 bg-amber-500/86 text-xs font-bold text-stone-950 active:bg-amber-400"
+          className="flex h-[4.5rem] w-16 touch-none items-center justify-center rounded-xl border border-amber-300/50 bg-amber-500/86 text-xs font-bold text-stone-950 active:bg-amber-400 sm:h-20 sm:w-[4.5rem]"
         >
           Gas
         </button>

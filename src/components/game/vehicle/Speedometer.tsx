@@ -32,8 +32,8 @@ export function Speedometer({ vehicleStateRef, compact = false }: SpeedometerPro
 
   return (
     <div
-      className={`pointer-events-none fixed right-4 top-4 z-20 rounded-lg border border-white/15 bg-[#161512]/84 text-stone-100 shadow-lg sm:right-6 sm:top-5 ${
-        compact ? 'px-3 py-2 w-36' : 'px-4 py-3 w-44'
+      className={`landscape-speedo pointer-events-none fixed left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.65rem,env(safe-area-inset-top))+4.25rem)] z-20 rounded-lg border border-white/15 bg-[#161512]/84 text-stone-100 shadow-lg ${
+        compact ? 'px-2.5 py-1.5 w-32' : 'px-3.5 py-2.5 w-40'
       }`}
     >
       <div className="flex items-center justify-between text-[11px] font-medium text-stone-300">

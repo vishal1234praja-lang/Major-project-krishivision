@@ -191,14 +191,14 @@ export function MiniMap({
             : ArrowUp;
 
   return (
-    <div className="pointer-events-auto fixed right-4 top-4 z-20 flex flex-col items-end sm:right-6 sm:top-5">
+    <div className="safe-top-right pointer-events-auto fixed z-20 flex flex-col items-end">
       {/* Circular Radar Mini-Map (Tap or press M for Full Map) */}
       <button
         type="button"
         onClick={onOpenFullMap}
         title="Open full Jabalpur map (M)"
         aria-label="Open full Jabalpur map"
-        className="group relative h-32 w-32 rounded-full border-2 border-[#d4a024]/75 bg-[#161512] p-0 shadow-2xl transition-transform hover:scale-[1.03] sm:h-40 sm:w-40"
+        className="landscape-minimap-btn group relative h-28 w-28 rounded-full border-2 border-[#d4a024]/75 bg-[#161512] p-0 shadow-2xl transition-transform hover:scale-[1.03] sm:h-36 sm:w-36 lg:h-40 lg:w-40"
       >
         <canvas ref={canvasRef} className="h-full w-full rounded-full" />
 
@@ -220,7 +220,7 @@ export function MiniMap({
 
       {/* Active GPS Navigation Guidance Card directly beneath mini-map */}
       {gpsHudInfo && (
-        <div className="mt-2.5 w-52 rounded-lg border border-amber-400/50 bg-[#161512]/92 px-3 py-2 text-xs text-stone-100 shadow-xl sm:w-56">
+        <div className="landscape-gps-card mt-2 w-48 rounded-lg border border-amber-400/50 bg-[#161512]/92 px-3 py-2 text-xs text-stone-100 shadow-xl sm:w-56">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span
