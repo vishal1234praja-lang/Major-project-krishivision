@@ -1,6 +1,6 @@
 {
-  "name": "KrishiVision",
-  "description": "AI-Powered Crop Disease Detection and Smart Farming Advisory Platform with relational crop records, disease library, weather advisory, and analytics.",
+  "name": "GTA Jabalpur",
+  "description": "A stylized low-poly 3D open-world Indian city street exploration prototype inspired by GTA San Andreas.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
